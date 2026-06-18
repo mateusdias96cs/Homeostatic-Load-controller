@@ -1,0 +1,435 @@
+{
+  "uid": "homeostatic",
+  "title": "Homeostatic Load Controller — Naive vs Homeostatic",
+  "tags": ["homeostatic", "resilience", "system-design"],
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-10m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "🩺  Side-by-side: Naive vs Homeostatic",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Goodput — naive vs homeostatic",
+      "description": "Goodput = first-try successes within the 200 ms SLA, the honest measure of useful work. The two modes run sequentially (naive first, then homeostatic), so they appear as two episodes on the same timeline — read against the phase bands below, not as the same instant. NAIVE goodput collapses during the spike and STAYS on the floor through cooldown even after offered load is safe again: the metastable failure signature. HOMEOSTATIC goodput dips during the spike then recovers as the AIMD loop relaxes the admission limit.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 1 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 18, "showPoints": "never", "spanNulls": false }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "naive" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+          { "matcher": { "id": "byName", "options": "homeostatic" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#56A64B" } } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max", "mean"] } },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (mode) (rate(proxy_goodput_total[15s]))", "legendFormat": "{{mode}}" }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "p99 end-to-end latency — naive vs homeostatic",
+      "description": "End-to-end p99 measured at the proxy (includes shed responses). Dashed line = the 150 ms latency set-point the homeostatic baroreceptor loop regulates toward (the goodput SLA is 200 ms). Naive p99 stays elevated through cooldown; homeostatic settles back toward the set-point.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "line" } },
+          "thresholds": { "mode": "absolute", "steps": [ { "value": null, "color": "transparent" }, { "value": 0.15, "color": "#FF9830" } ] }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "naive" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+          { "matcher": { "id": "byName", "options": "homeostatic" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#56A64B" } } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "histogram_quantile(0.99, sum by (le, mode) (rate(proxy_end_to_end_latency_seconds_bucket[20s])))", "legendFormat": "{{mode}}" }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Admission limit — AIMD vs no limit",
+      "description": "Concurrency admission limit of the controller. Homeostatic runs AIMD: a multiplicative DECREASE when p99 exceeds the set-point (fast, like reflex vasoconstriction) and an additive INCREASE when it recovers (slow). Naive imposes no limit at all (+Inf); it is shown clamped to a flat dashed ceiling purely for visual contrast.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 120,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "homeostatic (AIMD)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#56A64B" } } ] },
+          { "matcher": { "id": "byName", "options": "naive (∞ — no limit)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } }, { "id": "custom.lineStyle", "value": { "fill": "dash", "dash": [10, 10] } }, { "id": "custom.fillOpacity", "value": 0 } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "min", "max"] } },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "proxy_admission_limit{mode=\"homeostatic\"}", "legendFormat": "homeostatic (AIMD)" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "clamp_max(proxy_admission_limit{mode=\"naive\"}, 110)", "legendFormat": "naive (∞ — no limit)" }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Load reaching the proxy (incl. retries) — naive vs homeostatic",
+      "description": "Effective load actually arriving at the proxy per mode = admitted + shed. Because it counts client retries, this exposes the positive-feedback loop directly: in naive the arrival rate balloons and STAYS high through cooldown (gain > 1, the storm feeds itself). Homeostatic caps arrivals via priority shedding and the circuit breaker, so the effective load falls back down.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "naive" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+          { "matcher": { "id": "byName", "options": "homeostatic" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#56A64B" } } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (mode) (rate(proxy_requests_admitted_total[15s])) + sum by (mode) (rate(proxy_requests_shed_total[15s]))", "legendFormat": "{{mode}}" }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Backend pressure (current run)",
+      "description": "The backend is a single shared instance with NO mode label, so this panel reflects only the run currently in progress. Concurrency in-flight (left) and backend p99 processing latency (right). The whole point of the proxy is to absorb overload before it reaches this 'organ' — under the homeostatic controller, in-flight should stay near the backend's capacity (≈ 20 concurrent) instead of saturating.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "in flight" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } } ] },
+          { "matcher": { "id": "byName", "options": "rejected by backend /s" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+          { "matcher": { "id": "byName", "options": "backend p99" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#FADE2A" } }, { "id": "unit", "value": "s" }, { "id": "custom.axisPlacement", "value": "right" } ] }
+        ]
+      },
+      "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "backend_requests_in_flight", "legendFormat": "in flight" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(backend_requests_rejected_total[15s]))", "legendFormat": "rejected by backend /s" },
+        { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "histogram_quantile(0.99, sum by (le) (rate(backend_processing_latency_seconds_bucket[20s])))", "legendFormat": "backend p99" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "row",
+      "title": "🔴  Naive (control group) — no biological mechanism",
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+      "panels": [
+        {
+          "id": 20,
+          "type": "timeseries",
+          "title": "Goodput vs arrivals (naive)",
+          "description": "PassthroughController: admits everything, sheds nothing, never breaks the loop. Goodput collapses and stays collapsed while arrivals (incl. retries) stay high — the system cannot self-recover.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" } },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "goodput" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+              { "matcher": { "id": "byName", "options": "arrivals (incl. retries)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#808080" } }, { "id": "custom.fillOpacity", "value": 0 } ] }
+            ]
+          },
+          "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(proxy_goodput_total{mode=\"naive\"}[15s]))", "legendFormat": "goodput" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(proxy_requests_admitted_total{mode=\"naive\"}[15s])) + sum(rate(proxy_requests_shed_total{mode=\"naive\"}[15s]))", "legendFormat": "arrivals (incl. retries)" }
+          ]
+        },
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "p99 latency (naive)",
+          "description": "p99 spikes during the overload and does not recover — the system stays stuck in the degraded state. Dashed line = 150 ms set-point.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "color": { "mode": "fixed", "fixedColor": "#F2495C" },
+              "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "thresholdsStyle": { "mode": "line" } },
+              "thresholds": { "mode": "absolute", "steps": [ { "value": null, "color": "transparent" }, { "value": 0.15, "color": "#FF9830" } ] }
+            },
+            "overrides": []
+          },
+          "options": { "tooltip": { "mode": "single", "sort": "none" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "histogram_quantile(0.99, sum by (le) (rate(proxy_end_to_end_latency_seconds_bucket{mode=\"naive\"}[20s])))", "legendFormat": "p99 naive" }
+          ]
+        },
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "Admission limit (naive)",
+          "description": "PassthroughController reports +Inf: the admission limit is always unbounded. Every request is forwarded regardless of backend pressure. Shown clamped to a flat ceiling.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 7, "w": 8, "x": 0, "y": 35 },
+          "fieldConfig": {
+            "defaults": { "unit": "short", "min": 0, "max": 120, "color": { "mode": "fixed", "fixedColor": "#F2495C" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "lineStyle": { "fill": "dash", "dash": [10, 10] } } },
+            "overrides": []
+          },
+          "options": { "tooltip": { "mode": "single", "sort": "none" }, "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["last"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "clamp_max(proxy_admission_limit{mode=\"naive\"}, 110)", "legendFormat": "limit (∞ — no limit)" }
+          ]
+        },
+        {
+          "id": 23,
+          "type": "state-timeline",
+          "title": "Circuit breaker (naive)",
+          "description": "The naive path has no circuit breaker, so the state is always closed — nothing ever interrupts the retry loop.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 7, "w": 8, "x": 8, "y": 35 },
+          "fieldConfig": {
+            "defaults": {
+              "custom": { "fillOpacity": 80, "lineWidth": 0 },
+              "color": { "mode": "thresholds" },
+              "thresholds": { "mode": "absolute", "steps": [ { "value": null, "color": "green" }, { "value": 1, "color": "red" }, { "value": 2, "color": "orange" } ] },
+              "mappings": [ { "type": "value", "options": { "0": { "text": "closed" }, "1": { "text": "open" }, "2": { "text": "half-open" } } } ]
+            },
+            "overrides": []
+          },
+          "options": { "showValue": "auto", "mergeValues": true, "legend": { "displayMode": "list", "placement": "bottom" } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "proxy_breaker_state{mode=\"naive\"}", "legendFormat": "breaker" }
+          ]
+        },
+        {
+          "id": 24,
+          "type": "timeseries",
+          "title": "Requests shed (naive)",
+          "description": "The control group sheds nothing — every request is forwarded. This panel should stay flat at zero, which is exactly the point.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 7, "w": 8, "x": 16, "y": 35 },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never", "stacking": { "mode": "normal" } } },
+            "overrides": []
+          },
+          "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["last"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (priority) (rate(proxy_requests_shed_total{mode=\"naive\"}[15s]))", "legendFormat": "shed {{priority}}" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "row",
+      "title": "🟢  Homeostatic (treatment) — three biological mechanisms",
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 },
+      "panels": [
+        {
+          "id": 30,
+          "type": "timeseries",
+          "title": "Goodput vs arrivals (homeostatic)",
+          "description": "HomeostaticController: goodput dips during the spike but RECOVERS during cooldown as the AIMD loop relaxes the admission limit and the breaker drains the retry backlog. Arrivals are held in check instead of running away.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" } },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "goodput" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#56A64B" } } ] },
+              { "matcher": { "id": "byName", "options": "arrivals (incl. retries)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#808080" } }, { "id": "custom.fillOpacity", "value": 0 } ] }
+            ]
+          },
+          "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(proxy_goodput_total{mode=\"homeostatic\"}[15s]))", "legendFormat": "goodput" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(proxy_requests_admitted_total{mode=\"homeostatic\"}[15s])) + sum(rate(proxy_requests_shed_total{mode=\"homeostatic\"}[15s]))", "legendFormat": "arrivals (incl. retries)" }
+          ]
+        },
+        {
+          "id": 31,
+          "type": "timeseries",
+          "title": "p99 latency vs set-point (homeostatic)  ·  mechanism 1: baroreceptor",
+          "description": "Mechanism 1 — baroreceptor + negative feedback. p99 rises during the spike then falls back toward the 150 ms set-point (dashed) as the AIMD loop tightens admission. The loop is regulating toward the set-point exactly like an arterial baroreceptor reflex.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "color": { "mode": "fixed", "fixedColor": "#56A64B" },
+              "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "thresholdsStyle": { "mode": "line" } },
+              "thresholds": { "mode": "absolute", "steps": [ { "value": null, "color": "transparent" }, { "value": 0.15, "color": "#FF9830" } ] }
+            },
+            "overrides": []
+          },
+          "options": { "tooltip": { "mode": "single", "sort": "none" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "histogram_quantile(0.99, sum by (le) (rate(proxy_end_to_end_latency_seconds_bucket{mode=\"homeostatic\"}[20s])))", "legendFormat": "p99 homeostatic" }
+          ]
+        },
+        {
+          "id": 32,
+          "type": "timeseries",
+          "title": "Admission limit — AIMD (homeostatic)  ·  mechanism 1: vasoconstriction",
+          "description": "The AIMD admission limit. Multiplicative decrease (×0.7) when p99 is above the set-point — fast, like reflex vasoconstriction; additive increase (+2 per tick) when latency is healthy — slow recovery. Clamped to [5, 100].",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
+          "fieldConfig": {
+            "defaults": { "unit": "short", "min": 0, "color": { "mode": "fixed", "fixedColor": "#3CA0A0" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never" } },
+            "overrides": []
+          },
+          "options": { "tooltip": { "mode": "single", "sort": "none" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "min", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "proxy_admission_limit{mode=\"homeostatic\"}", "legendFormat": "admission limit" }
+          ]
+        },
+        {
+          "id": 33,
+          "type": "timeseries",
+          "title": "Requests shed by priority (homeostatic)  ·  mechanism 2: circulatory shunting",
+          "description": "Mechanism 2 — priority load shedding. Under scarcity low priority is shed first (high priority keeps a 1.25× headroom), so the critical path survives — like the body shunting blood from skin and gut to protect brain and heart. Low shed should dominate; high shed should stay minimal.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 35, "showPoints": "never", "stacking": { "mode": "normal" } } },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "shed low" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF9830" } } ] },
+              { "matcher": { "id": "byName", "options": "shed high" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] }
+            ]
+          },
+          "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (priority) (rate(proxy_requests_shed_total{mode=\"homeostatic\"}[15s]))", "legendFormat": "shed {{priority}}" }
+          ]
+        },
+        {
+          "id": 34,
+          "type": "state-timeline",
+          "title": "Circuit breaker state (homeostatic)  ·  mechanism 3: vagal brake",
+          "description": "Mechanism 3 — circuit breaker with a refractory period. It opens under sustained overload (failing fast, shielding the backend and breaking the retry positive-feedback loop), half-opens after the refractory period to probe recovery, then re-closes. Analogous to the vagal brake interrupting a cytokine storm.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 6, "w": 24, "x": 0, "y": 44 },
+          "fieldConfig": {
+            "defaults": {
+              "custom": { "fillOpacity": 80, "lineWidth": 0 },
+              "color": { "mode": "thresholds" },
+              "thresholds": { "mode": "absolute", "steps": [ { "value": null, "color": "green" }, { "value": 1, "color": "red" }, { "value": 2, "color": "orange" } ] },
+              "mappings": [ { "type": "value", "options": { "0": { "text": "closed" }, "1": { "text": "open" }, "2": { "text": "half-open" } } } ]
+            },
+            "overrides": []
+          },
+          "options": { "showValue": "auto", "mergeValues": true, "legend": { "displayMode": "list", "placement": "bottom" } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "proxy_breaker_state{mode=\"homeostatic\"}", "legendFormat": "breaker" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "row",
+      "title": "📈  Load generator & experiment phases (current run only)",
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 28 },
+      "panels": [
+        {
+          "id": 42,
+          "type": "state-timeline",
+          "title": "Experiment phase",
+          "description": "Active load-generation phase for the run in progress (loadgen has no mode label). The metastable signature is goodput staying collapsed AFTER the spike phase ends — read the comparison panels against these bands.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 4, "w": 24, "x": 0, "y": 29 },
+          "fieldConfig": {
+            "defaults": {
+              "custom": { "fillOpacity": 80, "lineWidth": 0 },
+              "color": { "mode": "palette-classic" },
+              "mappings": [ { "type": "value", "options": { "0": { "text": " ", "index": 0 }, "1": { "text": "active", "index": 1 } } } ]
+            },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "warmup" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } } ] },
+              { "matcher": { "id": "byName", "options": "spike" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+              { "matcher": { "id": "byName", "options": "cooldown" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF9830" } } ] }
+            ]
+          },
+          "options": { "showValue": "never", "mergeValues": true, "legend": { "displayMode": "list", "placement": "bottom" } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "loadgen_phase{phase=\"warmup\"}", "legendFormat": "warmup" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "loadgen_phase{phase=\"spike\"}", "legendFormat": "spike" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "loadgen_phase{phase=\"cooldown\"}", "legendFormat": "cooldown" }
+          ]
+        },
+        {
+          "id": 40,
+          "type": "timeseries",
+          "title": "Offered vs goodput vs eventual successes (loadgen)",
+          "description": "Client-side view for the current run. Offered = logical requests (excludes retries). Goodput = first-try successes within the SLA. Eventual successes = succeeded with or without retries. Watch offered drop back to the safe rate in cooldown — in naive, goodput does NOT follow it back up.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 33 },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" } },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "offered (logical)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#808080" } } ] },
+              { "matcher": { "id": "byName", "options": "goodput" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#56A64B" } } ] },
+              { "matcher": { "id": "byName", "options": "eventual successes" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } } ] }
+            ]
+          },
+          "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_offered_total[15s]))", "legendFormat": "offered (logical)" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_goodput_total[15s]))", "legendFormat": "goodput" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_successes_total[15s]))", "legendFormat": "eventual successes" }
+          ]
+        },
+        {
+          "id": 41,
+          "type": "timeseries",
+          "title": "Retry amplification (loadgen)",
+          "description": "Current run only. Retries piling on top of the original offered load push the effective load above backend capacity — the positive feedback loop with gain > 1. In naive they persist through cooldown; the homeostatic breaker lets them drain.",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 33 },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" } },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "offered" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#808080" } } ] },
+              { "matcher": { "id": "byName", "options": "retries" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF9830" } } ] },
+              { "matcher": { "id": "byName", "options": "timeouts" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } } ] },
+              { "matcher": { "id": "byName", "options": "give-ups (errors)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "#C4162A" } } ] }
+            ]
+          },
+          "options": { "tooltip": { "mode": "multi", "sort": "desc" }, "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["last", "max"] } },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_offered_total[15s]))", "legendFormat": "offered" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_retries_total[15s]))", "legendFormat": "retries" },
+            { "refId": "C", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_timeouts_total[15s]))", "legendFormat": "timeouts" },
+            { "refId": "D", "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum(rate(loadgen_errors_total[15s]))", "legendFormat": "give-ups (errors)" }
+          ]
+        }
+      ]
+    }
+  ]
+}

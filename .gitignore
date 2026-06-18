@@ -1,0 +1,25 @@
+# Binaries
+/bin/
+/backend
+/proxy
+/loadgen
+*.exe
+*.test
+*.out
+
+# Build / coverage artifacts
+*.prof
+coverage.*
+
+# Run artifacts
+*.csv
+*.gif
+*.png
+!docs/**/*.png
+
+# Local env / editor
+.env
+*.local
+.idea/
+.vscode/
+.DS_Store
