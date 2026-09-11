@@ -165,6 +165,9 @@ func (c *HomeostaticController) controlLoop() {
 		case <-ticker.C:
 			p99 := c.snapshotP99()
 			c.mu.Lock()
+			// No fresh latency sample this tick (e.g. the system is idle) means
+			// the baroreceptor has no signal to react to: hold the limit steady
+			// instead of drifting it toward MaxLimit on silence.
 			if p99 > 0 {
 				if c.observedP99 == 0 {
 					c.observedP99 = p99
@@ -172,13 +175,13 @@ func (c *HomeostaticController) controlLoop() {
 					a := c.cfg.EWMAAlpha
 					c.observedP99 = a*p99 + (1-a)*c.observedP99
 				}
+				if c.observedP99 > setPoint {
+					c.limit *= c.cfg.Multiplicative
+				} else {
+					c.limit += c.cfg.AdditiveStep
+				}
+				c.limit = clamp(c.limit, c.cfg.MinLimit, c.cfg.MaxLimit)
 			}
-			if c.observedP99 > 0 && c.observedP99 > setPoint {
-				c.limit *= c.cfg.Multiplicative
-			} else {
-				c.limit += c.cfg.AdditiveStep
-			}
-			c.limit = clamp(c.limit, c.cfg.MinLimit, c.cfg.MaxLimit)
 			c.mu.Unlock()
 		}
 	}
